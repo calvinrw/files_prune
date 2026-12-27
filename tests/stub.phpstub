@@ -1,0 +1,18 @@
+<?php
+
+declare(strict_types=1);
+
+namespace OC\AppFramework\OCS {
+	abstract class BaseResponse extends \OCP\AppFramework\Http\Response {
+	}
+}
+
+namespace OC\Files {
+	class Filesystem {
+		public static function init(\OCP\IUser|string|null $user, string $root): bool {}
+
+		public static function getRoot(): ?string {}
+
+		public static function tearDown(): void {}
+	}
+}

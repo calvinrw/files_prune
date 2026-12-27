@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: 2026 Calvin Walden
+# SPDX-License-Identifier: AGPL-3.0-or-later
+version = 1
+SPDX-PackageName = "files_prune"
+SPDX-PackageSupplier = "Calvin Walden"
+SPDX-PackageDownloadLocation = "https://github.com/calvinrw/files_prune"
+
+[[annotations]]
+path = [".gitattributes", ".gitignore", ".php-cs-fixer.dist.php", "babel.config.js", "composer.json", "composer.lock", "package.json", "package-lock.json", "psalm.xml", "stylelint.config.js", "tests/phpunit.xml", "tests/stub.phpstub", "vendor-bin/**/composer.json", "vendor-bin/**/composer.lock", "webpack.config.js"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "none"
+SPDX-License-Identifier = "CC0-1.0"
+
+[[annotations]]
+path = ["img/app.svg", "img/app-dark.svg"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Calvin Walden"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
