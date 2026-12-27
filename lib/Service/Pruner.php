@@ -57,8 +57,10 @@ class Pruner {
 	 *
 	 * @param positive-int $keepCount Number of newest matching files to keep regardless of their age
 	 * @param non-negative-int $minAgeDays Other matching files are kept until they are this old
+	 * @param int $ignoreSmallerPercent Files that are more than this much smaller than the average of the others are
+	 *                                  probably incomplete, so they do not count as kept. 0 to count all files.
 	 */
-	public function plan(Folder $folder, string $userId, string $pattern, int $keepCount, int $minAgeDays): PrunePlan {
+	public function plan(Folder $folder, string $userId, string $pattern, int $keepCount, int $minAgeDays, int $ignoreSmallerPercent): PrunePlan {
 		$files = [];
 		foreach ($folder->getDirectoryListing() as $node) {
 			// Files others shared with the user can be mounted between the user's own files
@@ -75,18 +77,59 @@ class Pruner {
 
 		$deleteUntil = $this->timeFactory->getTime() - $minAgeDays * self::SECONDS_PER_DAY;
 
+		$smallerByPercent = $ignoreSmallerPercent > 0 ? $this->findSmallFiles($files, $ignoreSmallerPercent) : [];
+
 		// Never trust a stored count below 1, it would delete the last backup
-		$keep = array_splice($files, 0, max(1, $keepCount));
-		$delete = [];
+		$missing = max(1, $keepCount);
+		$keep = $delete = [];
 		foreach ($files as $file) {
-			if ($file->getMTime() <= $deleteUntil) {
+			if ($missing > 0) {
+				// A small file is kept as well, but another file has to be kept in its place.
+				// Once enough newer complete files exist, it is deleted like all others.
+				$keep[] = $file;
+				if (!isset($smallerByPercent[$file->getName()])) {
+					$missing--;
+				}
+			} elseif ($file->getMTime() <= $deleteUntil) {
 				$delete[] = $file;
 			} else {
 				$keep[] = $file;
 			}
 		}
 
-		return new PrunePlan($keep, $delete);
+		return new PrunePlan($keep, $delete, $smallerByPercent);
+	}
+
+	/**
+	 * The average is used on purpose instead of the median: when several backups in a row are interrupted,
+	 * the few complete ones still raise it enough to be protected. When backups really become smaller, the
+	 * average follows and they count again.
+	 *
+	 * @param list<File> $files
+	 * @return array<array-key, int> By how many percent a file is smaller than the average of the others, by name
+	 */
+	private function findSmallFiles(array $files, int $ignoreSmallerPercent): array {
+		$others = count($files) - 1;
+		if ($others < 1) {
+			return [];
+		}
+
+		$total = 0.0;
+		foreach ($files as $file) {
+			$total += (float)$file->getSize();
+		}
+
+		$limit = (float)(100 - $ignoreSmallerPercent) / 100.0;
+		$small = [];
+		foreach ($files as $file) {
+			$size = (float)$file->getSize();
+			$average = ($total - $size) / (float)$others;
+			if ($size < $average * $limit) {
+				$small[$file->getName()] = (int)round((1.0 - $size / $average) * 100.0);
+			}
+		}
+
+		return $small;
 	}
 
 	/**
@@ -95,7 +138,7 @@ class Pruner {
 	 */
 	public function prune(Rule $rule): int {
 		$folder = $this->getFolder($rule->getUserId(), $rule->getFolderId());
-		$plan = $this->plan($folder, $rule->getUserId(), $rule->getPattern(), $rule->getKeepCount(), $rule->getMinAgeDays());
+		$plan = $this->plan($folder, $rule->getUserId(), $rule->getPattern(), $rule->getKeepCount(), $rule->getMinAgeDays(), $rule->getIgnoreSmallerPercent());
 
 		$deleted = 0;
 		foreach ($plan->delete as $file) {

@@ -14,7 +14,7 @@
 Every user can create rules for their own folders in their personal settings. A rule only deletes files whose name matches a pattern, and always keeps the newest ones regardless of their age. A preview shows what a rule would delete before it is saved.
 
 Prune is based on [Retention](https://github.com/nextcloud/files_retention) by Nextcloud GmbH and Nextcloud contributors, but is a separate app and not affiliated with Nextcloud GmbH. To delete files by tag, use Retention.]]></description>
-	<version>0.1.1</version>
+	<version>0.2.0</version>
 	<licence>AGPL-3.0-only</licence>
 	<author>Calvin Walden</author>
 	<namespace>FilesPrune</namespace>

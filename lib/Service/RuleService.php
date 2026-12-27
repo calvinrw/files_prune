@@ -23,8 +23,8 @@ use OCP\Files\NotFoundException;
 use OCP\Files\NotPermittedException;
 
 /**
- * @psalm-type FilesPruneRule = array{id: int, folder: ?string, pattern: string, keepCount: int, minAgeDays: int}
- * @psalm-type FilesPruneFile = array{name: string, size: int|float, mtime: int}
+ * @psalm-type FilesPruneRule = array{id: int, folder: ?string, pattern: string, keepCount: int, minAgeDays: int, ignoreSmallerPercent: int}
+ * @psalm-type FilesPruneFile = array{name: string, size: int|float, mtime: int, smallerByPercent: ?int}
  */
 class RuleService {
 	public const MAX_PATTERN_LENGTH = 512;
@@ -49,8 +49,8 @@ class RuleService {
 	 * @return FilesPruneRule
 	 * @throws InvalidRuleException
 	 */
-	public function addRule(string $userId, string $folderPath, string $pattern, int $keepCount, int $minAgeDays): array {
-		$folder = $this->validate($userId, $folderPath, $pattern, $keepCount, $minAgeDays);
+	public function addRule(string $userId, string $folderPath, string $pattern, int $keepCount, int $minAgeDays, int $ignoreSmallerPercent): array {
+		$folder = $this->validate($userId, $folderPath, $pattern, $keepCount, $minAgeDays, $ignoreSmallerPercent);
 
 		$rule = new Rule();
 		$rule->setUserId($userId);
@@ -58,6 +58,7 @@ class RuleService {
 		$rule->setPattern($pattern);
 		$rule->setKeepCount($keepCount);
 		$rule->setMinAgeDays($minAgeDays);
+		$rule->setIgnoreSmallerPercent($ignoreSmallerPercent);
 
 		return $this->format($this->ruleMapper->insert($rule));
 	}
@@ -67,14 +68,15 @@ class RuleService {
 	 * @throws DoesNotExistException when the user has no rule with this ID
 	 * @throws InvalidRuleException
 	 */
-	public function updateRule(string $userId, int $id, string $folderPath, string $pattern, int $keepCount, int $minAgeDays): array {
+	public function updateRule(string $userId, int $id, string $folderPath, string $pattern, int $keepCount, int $minAgeDays, int $ignoreSmallerPercent): array {
 		$rule = $this->ruleMapper->findOfUser($id, $userId);
-		$folder = $this->validate($userId, $folderPath, $pattern, $keepCount, $minAgeDays);
+		$folder = $this->validate($userId, $folderPath, $pattern, $keepCount, $minAgeDays, $ignoreSmallerPercent);
 
 		$rule->setFolderId($folder->getId());
 		$rule->setPattern($pattern);
 		$rule->setKeepCount($keepCount);
 		$rule->setMinAgeDays($minAgeDays);
+		$rule->setIgnoreSmallerPercent($ignoreSmallerPercent);
 
 		return $this->format($this->ruleMapper->update($rule));
 	}
@@ -92,14 +94,15 @@ class RuleService {
 	 * @return array{keep: list<FilesPruneFile>, delete: list<FilesPruneFile>}
 	 * @throws InvalidRuleException
 	 */
-	public function preview(string $userId, string $folderPath, string $pattern, int $keepCount, int $minAgeDays): array {
-		$folder = $this->validate($userId, $folderPath, $pattern, $keepCount, $minAgeDays);
-		$plan = $this->pruner->plan($folder, $userId, $pattern, $keepCount, $minAgeDays);
+	public function preview(string $userId, string $folderPath, string $pattern, int $keepCount, int $minAgeDays, int $ignoreSmallerPercent): array {
+		$folder = $this->validate($userId, $folderPath, $pattern, $keepCount, $minAgeDays, $ignoreSmallerPercent);
+		$plan = $this->pruner->plan($folder, $userId, $pattern, $keepCount, $minAgeDays, $ignoreSmallerPercent);
 
 		$format = static fn (File $file): array => [
 			'name' => $file->getName(),
 			'size' => $file->getSize(),
 			'mtime' => $file->getMTime(),
+			'smallerByPercent' => $plan->smallerByPercent[$file->getName()] ?? null,
 		];
 
 		return [
@@ -113,7 +116,7 @@ class RuleService {
 	 * @psalm-assert non-negative-int $minAgeDays
 	 * @throws InvalidRuleException
 	 */
-	private function validate(string $userId, string $folderPath, string $pattern, int $keepCount, int $minAgeDays): Folder {
+	private function validate(string $userId, string $folderPath, string $pattern, int $keepCount, int $minAgeDays, int $ignoreSmallerPercent): Folder {
 		if (mb_strlen($pattern) > self::MAX_PATTERN_LENGTH || @preg_match($pattern, '') === false) {
 			throw new InvalidRuleException('pattern');
 		}
@@ -122,6 +125,9 @@ class RuleService {
 		}
 		if ($minAgeDays < 0 || $minAgeDays > self::MAX_MIN_AGE_DAYS) {
 			throw new InvalidRuleException('minAgeDays');
+		}
+		if ($ignoreSmallerPercent < 0 || $ignoreSmallerPercent > 99) {
+			throw new InvalidRuleException('ignoreSmallerPercent');
 		}
 
 		try {
@@ -153,6 +159,7 @@ class RuleService {
 			'pattern' => $rule->getPattern(),
 			'keepCount' => $rule->getKeepCount(),
 			'minAgeDays' => $rule->getMinAgeDays(),
+			'ignoreSmallerPercent' => $rule->getIgnoreSmallerPercent(),
 		];
 	}
 }

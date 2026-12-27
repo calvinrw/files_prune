@@ -17,10 +17,12 @@ class PrunePlan {
 	/**
 	 * @param list<File> $keep
 	 * @param list<File> $delete
+	 * @param array<array-key, int> $smallerByPercent Names of the files that do not count as kept, because they are this much smaller than the average of the others
 	 */
 	public function __construct(
 		public readonly array $keep,
 		public readonly array $delete,
+		public readonly array $smallerByPercent = [],
 	) {
 	}
 }

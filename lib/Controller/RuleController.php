@@ -43,11 +43,12 @@ class RuleController extends OCSController {
 	 * @param string $pattern Regular expression with delimiters that file names have to match
 	 * @param int $keepCount Number of newest matching files to keep regardless of their age
 	 * @param int $minAgeDays Only delete files that are at least this old
+	 * @param int $ignoreSmallerPercent Do not count files as kept that are more than this much smaller than the average of the others, 0 to count all
 	 */
 	#[NoAdminRequired]
-	public function create(string $folder, string $pattern, int $keepCount, int $minAgeDays = 0): DataResponse {
+	public function create(string $folder, string $pattern, int $keepCount, int $minAgeDays = 0, int $ignoreSmallerPercent = 0): DataResponse {
 		try {
-			$rule = $this->ruleService->addRule($this->userId, $folder, $pattern, $keepCount, $minAgeDays);
+			$rule = $this->ruleService->addRule($this->userId, $folder, $pattern, $keepCount, $minAgeDays, $ignoreSmallerPercent);
 		} catch (InvalidRuleException $e) {
 			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		}
@@ -59,9 +60,9 @@ class RuleController extends OCSController {
 	 * Replaces all settings of the rule, same parameters as create()
 	 */
 	#[NoAdminRequired]
-	public function update(int $id, string $folder, string $pattern, int $keepCount, int $minAgeDays = 0): DataResponse {
+	public function update(int $id, string $folder, string $pattern, int $keepCount, int $minAgeDays = 0, int $ignoreSmallerPercent = 0): DataResponse {
 		try {
-			$rule = $this->ruleService->updateRule($this->userId, $id, $folder, $pattern, $keepCount, $minAgeDays);
+			$rule = $this->ruleService->updateRule($this->userId, $id, $folder, $pattern, $keepCount, $minAgeDays, $ignoreSmallerPercent);
 		} catch (DoesNotExistException) {
 			return new DataResponse([], Http::STATUS_NOT_FOUND);
 		} catch (InvalidRuleException $e) {
@@ -75,9 +76,9 @@ class RuleController extends OCSController {
 	 * Same parameters as create(), but nothing is saved or deleted
 	 */
 	#[NoAdminRequired]
-	public function preview(string $folder, string $pattern, int $keepCount, int $minAgeDays = 0): DataResponse {
+	public function preview(string $folder, string $pattern, int $keepCount, int $minAgeDays = 0, int $ignoreSmallerPercent = 0): DataResponse {
 		try {
-			$preview = $this->ruleService->preview($this->userId, $folder, $pattern, $keepCount, $minAgeDays);
+			$preview = $this->ruleService->preview($this->userId, $folder, $pattern, $keepCount, $minAgeDays, $ignoreSmallerPercent);
 		} catch (InvalidRuleException $e) {
 			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		}

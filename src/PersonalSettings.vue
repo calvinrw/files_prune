@@ -70,6 +70,14 @@
 				:disabled="busy"
 				:label="t('files_prune', 'Only delete files older than this many days')"
 				:helperText="t('files_prune', 'Use 0 to delete everything except the newest files. Age and order come from the modification date, not from dates in the file name.')" />
+			<NcTextField
+				v-model="ignoreSmallerPercent"
+				type="number"
+				min="0"
+				max="99"
+				:disabled="busy"
+				:label="t('files_prune', 'Do not count files this many percent smaller than the others')"
+				:helperText="t('files_prune', 'Much smaller files are probably interrupted backups, so another file is kept in their place. Compares with the average size of the other matching files. Use 0 to count all files.')" />
 			<div class="prune-form__buttons">
 				<NcButton :disabled="busy || !complete" @click="showPreview(newRule)">
 					{{ t('files_prune', 'Preview') }}
@@ -95,6 +103,9 @@
 				<ul>
 					<li v-for="file in list.files" :key="file.name">
 						{{ file.name }} ({{ formatFileSize(file.size) }}, {{ formatDate(file.mtime) }})
+						<strong v-if="file.smallerByPercent !== null" class="prune-preview__small">
+							{{ t('files_prune', 'Possibly incomplete, not counted: {percent}% smaller than the others', { percent: file.smallerByPercent }) }}
+						</strong>
 					</li>
 				</ul>
 			</template>
@@ -132,12 +143,14 @@ const folder = ref('')
 const pattern = ref('')
 const keepCount = ref('3')
 const minAgeDays = ref('0')
+const ignoreSmallerPercent = ref('25')
 
 const newRule = computed(() => ({
 	folder: folder.value,
 	pattern: pattern.value.trim(),
 	keepCount: Number(keepCount.value),
 	minAgeDays: Number(minAgeDays.value),
+	ignoreSmallerPercent: Number(ignoreSmallerPercent.value),
 }))
 
 const complete = computed(() => newRule.value.folder !== ''
@@ -146,7 +159,11 @@ const complete = computed(() => newRule.value.folder !== ''
 	&& newRule.value.keepCount >= 1
 	&& minAgeDays.value !== ''
 	&& Number.isInteger(newRule.value.minAgeDays)
-	&& newRule.value.minAgeDays >= 0)
+	&& newRule.value.minAgeDays >= 0
+	&& ignoreSmallerPercent.value !== ''
+	&& Number.isInteger(newRule.value.ignoreSmallerPercent)
+	&& newRule.value.ignoreSmallerPercent >= 0
+	&& newRule.value.ignoreSmallerPercent <= 99)
 
 const previewLists = computed(() => [
 	{ title: t('files_prune', 'Would be deleted ({size})', { size: totalSize(preview.value.delete) }), files: preview.value.delete },
@@ -180,11 +197,14 @@ function formatDate(mtime) {
  * @param {object} rule Saved rule
  */
 function describe(rule) {
-	const keep = n('files_prune', 'Keeps the newest file', 'Keeps the newest %n files', rule.keepCount)
-	if (rule.minAgeDays === 0) {
-		return keep
+	const parts = [n('files_prune', 'Keeps the newest file', 'Keeps the newest %n files', rule.keepCount)]
+	if (rule.minAgeDays > 0) {
+		parts.push(n('files_prune', 'deletes others after %n day', 'deletes others after %n days', rule.minAgeDays))
 	}
-	return keep + ', ' + n('files_prune', 'deletes others after %n day', 'deletes others after %n days', rule.minAgeDays)
+	if (rule.ignoreSmallerPercent > 0) {
+		parts.push(t('files_prune', 'does not count files more than {percent}% smaller', { percent: rule.ignoreSmallerPercent }))
+	}
+	return parts.join(', ')
 }
 
 /**
@@ -203,6 +223,7 @@ async function run(action, fallback) {
 			pattern: t('files_prune', 'The pattern is not a valid regular expression. It needs a delimiter at both ends, for example {example}', { example: patternExample }, undefined, { escape: false }),
 			keepCount: t('files_prune', 'The number of files to keep is not valid'),
 			minAgeDays: t('files_prune', 'The number of days is not valid'),
+			ignoreSmallerPercent: t('files_prune', 'The percentage has to be between 0 and 99'),
 		}
 		showError(messages[error.response?.data?.ocs?.data?.error] ?? fallback)
 		logger.error(fallback, { error })
@@ -255,6 +276,7 @@ function resetForm() {
 	pattern.value = ''
 	keepCount.value = '3'
 	minAgeDays.value = '0'
+	ignoreSmallerPercent.value = '25'
 }
 
 /**
@@ -268,6 +290,7 @@ async function onEdit(rule) {
 	pattern.value = rule.pattern
 	keepCount.value = String(rule.keepCount)
 	minAgeDays.value = String(rule.minAgeDays)
+	ignoreSmallerPercent.value = String(rule.ignoreSmallerPercent)
 
 	await nextTick()
 	formHeading.value.focus()
@@ -363,5 +386,10 @@ function onDelete(rule) {
 
 .prune-preview {
 	overflow-wrap: anywhere;
+
+	&__small {
+		display: block;
+		color: var(--color-text-warning, var(--color-warning-text));
+	}
 }
 </style>

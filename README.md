@@ -6,7 +6,7 @@
 
 A Nextcloud app that keeps the newest backups in a folder and deletes the older ones automatically.
 
-![Prune in the personal settings, with rules for SMS Backup & Restore and AntennaPod, and a preview of the files the AntennaPod rule would delete and keep](screenshots/settings.jpg)
+![Prune in the personal settings, with rules for SMS Backup & Restore and AntennaPod, and a preview in which an incomplete SMS backup does not count as kept](screenshots/settings.jpg)
 
 Every user can create rules for their own folders under **Personal settings → Prune**. A rule has:
 
@@ -16,10 +16,20 @@ Every user can create rules for their own folders under **Personal settings → 
 | File name pattern | A regular expression with delimiters. Files with other names are never deleted. |
 | Files to keep | This many of the newest matching files are always kept, however old they are. |
 | Minimum age | Other matching files are only deleted once they are this many days old. 0 deletes them on the next run. |
+| Smaller files | Files more than this many percent smaller than the average of the other matching files do not count as kept. 0 counts all files. |
 
 The pattern only selects files. Their order and age come from the modification time, not from dates in their names. Names only decide the order of files with the same modification time.
 
 **Preview** shows what a rule would delete right now, without deleting anything.
+
+### Incomplete backups
+
+When a backup is interrupted, the phone may upload a file that is cut off. It is the newest file, so it would take the place of a complete backup. To prevent that, much smaller files do not count toward the files to keep, and the preview marks them. New rules use 25%.
+
+- A small file is not deleted right away. It goes like any other old file once there are enough newer complete backups.
+- When backups really become smaller, the average follows and they count again. Until then more files are kept than usual. This takes longer the bigger the drop is.
+- Only the size is checked. A backup that is cut off near the end still counts.
+- Rules created before version 0.2.0 count all files until you edit them and set a percentage.
 
 ## Example patterns
 

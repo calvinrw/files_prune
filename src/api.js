@@ -17,7 +17,7 @@ export async function fetchRules() {
 }
 
 /**
- * @param {object} rule Rule with folder, pattern, keepCount and minAgeDays
+ * @param {object} rule Rule with folder, pattern, keepCount, minAgeDays and ignoreSmallerPercent
  * @return {Promise<object>} The saved rule
  */
 export async function createRule(rule) {
@@ -27,7 +27,7 @@ export async function createRule(rule) {
 
 /**
  * @param {number} id ID of the rule
- * @param {object} rule Rule with folder, pattern, keepCount and minAgeDays
+ * @param {object} rule Rule with folder, pattern, keepCount, minAgeDays and ignoreSmallerPercent
  * @return {Promise<object>} The saved rule
  */
 export async function updateRule(id, rule) {
@@ -43,7 +43,7 @@ export async function deleteRule(id) {
 }
 
 /**
- * @param {object} rule Rule with folder, pattern, keepCount and minAgeDays
+ * @param {object} rule Rule with folder, pattern, keepCount, minAgeDays and ignoreSmallerPercent
  * @return {Promise<{keep: object[], delete: object[]}>} Files the rule would keep and delete right now
  */
 export async function previewRule(rule) {

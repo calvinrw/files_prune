@@ -47,10 +47,11 @@ class PrunerTest extends TestCase {
 		return $user;
 	}
 
-	private function file(string $name, int $mtime, string $owner = 'alice'): File&MockObject {
+	private function file(string $name, int $mtime, string $owner = 'alice', int $size = 100): File&MockObject {
 		$file = $this->createMock(File::class);
 		$file->method('getName')->willReturn($name);
 		$file->method('getMTime')->willReturn($mtime);
+		$file->method('getSize')->willReturn($size);
 		$file->method('getOwner')->willReturn($this->user($owner));
 		return $file;
 	}
@@ -137,10 +138,70 @@ class PrunerTest extends TestCase {
 
 	#[DataProvider('dataPlan')]
 	public function testPlan(array $listing, string $pattern, int $keepCount, int $minAgeDays, array $keep, array $delete): void {
-		$plan = $this->pruner->plan($this->folder($this->files($listing)), 'alice', $pattern, $keepCount, $minAgeDays);
+		$plan = $this->pruner->plan($this->folder($this->files($listing)), 'alice', $pattern, $keepCount, $minAgeDays, 25);
 
 		self::assertSame($keep, self::names($plan->keep));
 		self::assertSame($delete, self::names($plan->delete));
+	}
+
+	public static function dataSmallFiles(): array {
+		return [
+			// sizes from newest to oldest, keep, percent, sizes kept, sizes deleted, marked
+			'interrupted newest backup' => [[200, 634, 630, 626, 621], 2, 25, [200, 634, 630], [626, 621], [200]],
+			'turned off' => [[200, 634, 630, 626, 621], 2, 0, [200, 634], [630, 626, 621], []],
+			'empty file' => [[0, 634, 630], 1, 25, [0, 634], [630], [0]],
+			'only slightly smaller' => [[500, 634, 630], 1, 25, [500], [634, 630], []],
+			'exactly at the limit still counts' => [[75, 100, 100], 1, 25, [75], [100, 100], []],
+			'just below the limit' => [[74, 100, 100], 1, 25, [74, 100], [100], [74]],
+			'larger percentage' => [[200, 634, 630], 1, 80, [200], [634, 630], []],
+			'several interrupted backups in a row' => [[90, 50, 120, 80, 630, 626], 2, 25, [90, 50, 120, 80, 630, 626], [], [90, 50, 120, 80]],
+			'old interrupted backup is cleaned up' => [[634, 630, 200, 626], 2, 25, [634, 630], [200, 626], [200]],
+			'fewer complete files than to keep' => [[200, 634], 3, 25, [200, 634], [], [200]],
+			'single file' => [[10], 1, 25, [10], [], []],
+			'all files are empty' => [[0, 0, 0], 1, 25, [0], [0, 0], []],
+			'growing backups' => [[600, 500, 400, 300, 200, 100], 2, 25, [600, 500], [400, 300, 200, 100], [200, 100]],
+		];
+	}
+
+	#[DataProvider('dataSmallFiles')]
+	public function testSmallFilesDoNotCount(array $sizes, int $keepCount, int $percent, array $keep, array $delete, array $small): void {
+		$files = [];
+		foreach ($sizes as $i => $size) {
+			$files[] = $this->file("sms-$i.xml", 1000 - $i, size: $size);
+		}
+		shuffle($files);
+
+		$plan = $this->pruner->plan($this->folder($files), 'alice', '/^sms-/', $keepCount, 0, $percent);
+
+		$getSizes = static fn (array $files): array => array_map(static fn (File $file): int|float => $file->getSize(), $files);
+		self::assertSame($keep, $getSizes($plan->keep));
+		self::assertSame($delete, $getSizes($plan->delete));
+		self::assertSame($small, $getSizes(array_values(array_filter([...$plan->keep, ...$plan->delete], static fn (File $file): bool => isset($plan->smallerByPercent[$file->getName()])))));
+	}
+
+	/**
+	 * Run a rule after every new backup, until backups that really became smaller are treated as normal
+	 */
+	#[DataProvider('dataShrunkBackups')]
+	public function testShrunkBackupsCountAgain(int $newSize, int $maxRuns): void {
+		$files = [$this->file('sms-2.xml', 2, size: 600), $this->file('sms-1.xml', 1, size: 600)];
+		for ($run = 1; $run <= $maxRuns; $run++) {
+			array_unshift($files, $this->file('sms-' . ($run + 2) . '.xml', $run + 2, size: $newSize));
+			$files = $this->pruner->plan($this->folder($files), 'alice', '/^sms-/', 2, 0, 25)->keep;
+			if (count($files) === 2 && $files[1]->getSize() === $newSize) {
+				$this->addToAssertionCount(1);
+				return;
+			}
+		}
+		self::fail("Still keeps the larger backups after $maxRuns runs");
+	}
+
+	public static function dataShrunkBackups(): array {
+		return [
+			'a third smaller' => [400, 4],
+			'half' => [300, 6],
+			'a sixth of the size' => [100, 32],
+		];
 	}
 
 	public function testPlanIgnoresFoldersAndFilesOfOthers(): void {
@@ -148,7 +209,7 @@ class PrunerTest extends TestCase {
 		$subfolder->method('getName')->willReturn('sms-20200101000000.xml');
 		$shared = $this->file('sms-20200101000001.xml', 1, 'bob');
 
-		$plan = $this->pruner->plan($this->folder([...$this->files(BackupListing::sms()), $subfolder, $shared]), 'alice', BackupListing::SMS_PATTERN, 3, 0);
+		$plan = $this->pruner->plan($this->folder([...$this->files(BackupListing::sms()), $subfolder, $shared]), 'alice', BackupListing::SMS_PATTERN, 3, 0, 25);
 
 		self::assertSame(['sms-20261129004907.xml'], self::names($plan->delete));
 		self::assertCount(3, $plan->keep);
@@ -208,6 +269,7 @@ class PrunerTest extends TestCase {
 		$rule->setPattern($pattern);
 		$rule->setKeepCount($keepCount);
 		$rule->setMinAgeDays(0);
+		$rule->setIgnoreSmallerPercent(0);
 		return $rule;
 	}
 }

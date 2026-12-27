@@ -119,9 +119,9 @@ class PruneTest extends TestCase {
 			$this->createFiles($name, 'Backups', []);
 			$this->createFiles($name, 'Backups/SMS', BackupListing::sms() + $notes);
 			$this->createFiles($name, 'Backups/AntennaPod', BackupListing::antennaPod());
-			$this->service->addRule($this->uid($name), 'Backups/SMS', BackupListing::SMS_PATTERN, 2, 0);
-			$this->service->addRule($this->uid($name), 'Backups/SMS', BackupListing::CALLS_PATTERN, 3, 0);
-			$this->service->addRule($this->uid($name), 'Backups/AntennaPod', BackupListing::ANTENNAPOD_PATTERN, 1, 0);
+			$this->service->addRule($this->uid($name), 'Backups/SMS', BackupListing::SMS_PATTERN, 2, 0, 0);
+			$this->service->addRule($this->uid($name), 'Backups/SMS', BackupListing::CALLS_PATTERN, 3, 0, 0);
+			$this->service->addRule($this->uid($name), 'Backups/AntennaPod', BackupListing::ANTENNAPOD_PATTERN, 1, 0, 0);
 		}
 
 		$this->runJob();
@@ -152,7 +152,7 @@ class PruneTest extends TestCase {
 
 	public function testRuleFollowsRenamedFolderAndSurvivesMissingOne(): void {
 		$folder = $this->createFiles('alice', 'SMS', BackupListing::sms());
-		$this->service->addRule($this->uid('alice'), 'SMS', BackupListing::SMS_PATTERN, 1, 0);
+		$this->service->addRule($this->uid('alice'), 'SMS', BackupListing::SMS_PATTERN, 1, 0, 0);
 
 		$folder->move($folder->getParent()->getPath() . '/Messages');
 		self::assertSame('/Messages', $this->service->getRules($this->uid('alice'))[0]['folder']);
@@ -167,7 +167,7 @@ class PruneTest extends TestCase {
 	public function testPreviewDeletesNothing(): void {
 		$this->createFiles('alice', 'SMS', BackupListing::sms());
 
-		$preview = $this->service->preview($this->uid('alice'), 'SMS', BackupListing::SMS_PATTERN, 3, 0);
+		$preview = $this->service->preview($this->uid('alice'), 'SMS', BackupListing::SMS_PATTERN, 3, 0, 0);
 
 		self::assertSame(['sms-20261129004907.xml'], array_column($preview['delete'], 'name'));
 		self::assertCount(3, $preview['keep']);
@@ -177,7 +177,7 @@ class PruneTest extends TestCase {
 
 	public function testUsersCannotSeeOrDeleteRulesOfOthers(): void {
 		$this->createFiles('alice', 'SMS', []);
-		$rule = $this->service->addRule($this->uid('alice'), 'SMS', BackupListing::SMS_PATTERN, 1, 0);
+		$rule = $this->service->addRule($this->uid('alice'), 'SMS', BackupListing::SMS_PATTERN, 1, 0, 0);
 
 		self::assertSame([], $this->service->getRules($this->uid('bob')));
 		self::assertFalse($this->service->deleteRule($this->uid('bob'), $rule['id']));
@@ -186,13 +186,30 @@ class PruneTest extends TestCase {
 		self::assertSame([], $this->service->getRules($this->uid('alice')));
 	}
 
+	public function testInterruptedBackupDoesNotReplaceCompleteOne(): void {
+		$folder = $this->createFiles('alice', 'SMS', BackupListing::sms());
+		foreach ($folder->getDirectoryListing() as $file) {
+			$mtime = $file->getMTime();
+			$file->putContent(str_repeat('x', 1000));
+			$file->touch($mtime);
+		}
+		$folder->newFile('sms-20261227004911.xml', 'cut off')->touch(BackupListing::time('20261227004911'));
+		$this->service->addRule($this->uid('alice'), 'SMS', BackupListing::SMS_PATTERN, 1, 0, 25);
+
+		$preview = $this->service->preview($this->uid('alice'), 'SMS', BackupListing::SMS_PATTERN, 1, 0, 25);
+		self::assertSame(['sms-20261227004911.xml' => 99, 'sms-20261220004910.xml' => null], array_column($preview['keep'], 'smallerByPercent', 'name'));
+
+		$this->runJob();
+		self::assertSame(['sms-20261220004910.xml', 'sms-20261227004911.xml'], array_values(preg_grep('/^sms/', $this->listFiles('alice', 'SMS'))));
+	}
+
 	public function testUpdateRule(): void {
 		$this->createFiles('alice', 'SMS', BackupListing::sms());
 		$this->createFiles('alice', 'AntennaPod', BackupListing::antennaPod());
-		$other = $this->service->addRule($this->uid('alice'), 'SMS', BackupListing::CALLS_PATTERN, 4, 0);
-		$rule = $this->service->addRule($this->uid('alice'), 'SMS', BackupListing::SMS_PATTERN, 1, 0);
+		$other = $this->service->addRule($this->uid('alice'), 'SMS', BackupListing::CALLS_PATTERN, 4, 0, 0);
+		$rule = $this->service->addRule($this->uid('alice'), 'SMS', BackupListing::SMS_PATTERN, 1, 0, 0);
 
-		$updated = $this->service->updateRule($this->uid('alice'), $rule['id'], 'AntennaPod', BackupListing::ANTENNAPOD_PATTERN, 5, 7);
+		$updated = $this->service->updateRule($this->uid('alice'), $rule['id'], 'AntennaPod', BackupListing::ANTENNAPOD_PATTERN, 5, 7, 40);
 
 		self::assertSame([
 			'id' => $rule['id'],
@@ -200,6 +217,7 @@ class PruneTest extends TestCase {
 			'pattern' => BackupListing::ANTENNAPOD_PATTERN,
 			'keepCount' => 5,
 			'minAgeDays' => 7,
+			'ignoreSmallerPercent' => 40,
 		], $updated);
 		self::assertSame([$other, $updated], $this->service->getRules($this->uid('alice')));
 
@@ -211,10 +229,10 @@ class PruneTest extends TestCase {
 
 	public function testInvalidUpdateChangesNothing(): void {
 		$this->createFiles('alice', 'SMS', []);
-		$rule = $this->service->addRule($this->uid('alice'), 'SMS', BackupListing::SMS_PATTERN, 1, 0);
+		$rule = $this->service->addRule($this->uid('alice'), 'SMS', BackupListing::SMS_PATTERN, 1, 0, 0);
 
 		try {
-			$this->service->updateRule($this->uid('alice'), $rule['id'], 'SMS', '/(sms/', 5, 0);
+			$this->service->updateRule($this->uid('alice'), $rule['id'], 'SMS', '/(sms/', 5, 0, 0);
 			self::fail('The pattern is invalid');
 		} catch (InvalidRuleException $e) {
 			self::assertSame('pattern', $e->getMessage());
@@ -225,39 +243,41 @@ class PruneTest extends TestCase {
 	public function testUsersCannotUpdateRulesOfOthers(): void {
 		$this->createFiles('alice', 'SMS', []);
 		$this->createFiles('bob', 'SMS', []);
-		$rule = $this->service->addRule($this->uid('alice'), 'SMS', BackupListing::SMS_PATTERN, 1, 0);
+		$rule = $this->service->addRule($this->uid('alice'), 'SMS', BackupListing::SMS_PATTERN, 1, 0, 0);
 
 		$this->expectException(DoesNotExistException::class);
-		$this->service->updateRule($this->uid('bob'), $rule['id'], 'SMS', BackupListing::SMS_PATTERN, 5, 0);
+		$this->service->updateRule($this->uid('bob'), $rule['id'], 'SMS', BackupListing::SMS_PATTERN, 5, 0, 0);
 	}
 
 	public static function dataInvalidRule(): array {
 		return [
-			'missing folder' => ['Missing', '/a/', 1, 0, 'folder'],
-			'file instead of folder' => ['SMS/file.xml', '/a/', 1, 0, 'folder'],
-			'outside of own files' => ['../../', '/a/', 1, 0, 'folder'],
-			'empty pattern' => ['SMS', '', 1, 0, 'pattern'],
-			'no delimiters' => ['SMS', 'sms-1', 1, 0, 'pattern'],
-			'broken pattern' => ['SMS', '/(sms/', 1, 0, 'pattern'],
-			'too long pattern' => ['SMS', '/' . str_repeat('a', 511) . '/', 1, 0, 'pattern'],
-			'keep nothing' => ['SMS', '/a/', 0, 0, 'keepCount'],
-			'negative age' => ['SMS', '/a/', 1, -1, 'minAgeDays'],
+			'missing folder' => ['Missing', '/a/', 1, 0, 0, 'folder'],
+			'file instead of folder' => ['SMS/file.xml', '/a/', 1, 0, 0, 'folder'],
+			'outside of own files' => ['../../', '/a/', 1, 0, 0, 'folder'],
+			'empty pattern' => ['SMS', '', 1, 0, 0, 'pattern'],
+			'no delimiters' => ['SMS', 'sms-1', 1, 0, 0, 'pattern'],
+			'broken pattern' => ['SMS', '/(sms/', 1, 0, 0, 'pattern'],
+			'too long pattern' => ['SMS', '/' . str_repeat('a', 511) . '/', 1, 0, 0, 'pattern'],
+			'keep nothing' => ['SMS', '/a/', 0, 0, 0, 'keepCount'],
+			'negative percentage' => ['SMS', '/a/', 1, 0, -1, 'ignoreSmallerPercent'],
+			'100 percent' => ['SMS', '/a/', 1, 0, 100, 'ignoreSmallerPercent'],
+			'negative age' => ['SMS', '/a/', 1, -1, 0, 'minAgeDays'],
 		];
 	}
 
 	#[DataProvider('dataInvalidRule')]
-	public function testInvalidRule(string $path, string $pattern, int $keepCount, int $minAgeDays, string $error): void {
+	public function testInvalidRule(string $path, string $pattern, int $keepCount, int $minAgeDays, int $ignoreSmallerPercent, string $error): void {
 		$this->createFiles('alice', 'SMS', ['file.xml' => 1]);
 
 		$this->expectException(InvalidRuleException::class);
 		$this->expectExceptionMessage($error);
-		$this->service->addRule($this->uid('alice'), $path, $pattern, $keepCount, $minAgeDays);
+		$this->service->addRule($this->uid('alice'), $path, $pattern, $keepCount, $minAgeDays, $ignoreSmallerPercent);
 	}
 
 	public function testRulesAreRemovedWithTheUser(): void {
 		$this->createFiles('alice', 'SMS', []);
 		$uid = $this->uid('alice');
-		$this->service->addRule($uid, 'SMS', BackupListing::SMS_PATTERN, 1, 0);
+		$this->service->addRule($uid, 'SMS', BackupListing::SMS_PATTERN, 1, 0, 0);
 
 		$this->users['alice']->delete();
 		unset($this->users['alice']);

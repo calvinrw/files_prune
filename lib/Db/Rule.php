@@ -22,6 +22,8 @@ use OCP\DB\Types;
  * @method void setKeepCount(int $keepCount)
  * @method int getMinAgeDays()
  * @method void setMinAgeDays(int $minAgeDays)
+ * @method int getIgnoreSmallerPercent()
+ * @method void setIgnoreSmallerPercent(int $ignoreSmallerPercent)
  */
 class Rule extends Entity {
 	// Without null as default, setting a value equal to the default would not be saved
@@ -30,6 +32,7 @@ class Rule extends Entity {
 	protected ?string $pattern = null;
 	protected ?int $keepCount = null;
 	protected ?int $minAgeDays = null;
+	protected ?int $ignoreSmallerPercent = null;
 
 	public function __construct() {
 		$this->addType('userId', Types::STRING);
@@ -37,5 +40,6 @@ class Rule extends Entity {
 		$this->addType('pattern', Types::STRING);
 		$this->addType('keepCount', Types::INTEGER);
 		$this->addType('minAgeDays', Types::INTEGER);
+		$this->addType('ignoreSmallerPercent', Types::INTEGER);
 	}
 }
