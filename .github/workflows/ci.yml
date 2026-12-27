@@ -1,0 +1,136 @@
+# SPDX-FileCopyrightText: 2026 Calvin Walden
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# Checks every change and builds the archive. Pushing a tag such as v1.2.3 also publishes a release.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '8.3'
+          coverage: none
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: composer install --no-interaction --no-progress
+      - run: composer lint
+      - run: composer cs:check
+      - run: composer psalm
+      - run: npm ci --no-fund --no-audit
+      - run: npm run lint
+      - run: npm run stylelint
+
+  test:
+    name: test (PHP ${{ matrix.php }}, ${{ matrix.database }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - php: '8.3'
+            database: sqlite
+          # What Nextcloud All-in-One uses
+          - php: '8.4'
+            database: pgsql
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: nextcloud
+          POSTGRES_PASSWORD: nextcloud
+          POSTGRES_DB: nextcloud
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 2s
+          --health-retries 10
+    steps:
+      - name: Check out the server
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: nextcloud/server
+          ref: stable35
+          submodules: true
+          persist-credentials: false
+      - name: Check out the app
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: apps/files_prune
+          persist-credentials: false
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: ctype, curl, dom, fileinfo, gd, intl, mbstring, pdo_pgsql, pdo_sqlite, pgsql, posix, simplexml, sqlite3, xmlreader, xmlwriter, zip
+          coverage: none
+      - run: composer install --no-interaction --no-progress
+        working-directory: apps/files_prune
+      - name: Install Nextcloud
+        env:
+          DATABASE: ${{ matrix.database }}
+        run: |
+          mkdir data
+          php occ maintenance:install --database "$DATABASE" --database-host 127.0.0.1 --database-name nextcloud --database-user nextcloud --database-pass nextcloud --admin-user admin --admin-pass admin
+          php occ app:enable files_prune
+      - run: composer test
+        working-directory: apps/files_prune
+
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          # A release must not be built from a cache other workflow runs can write to
+          package-manager-cache: false
+      - name: Build the archive
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: scripts/package.sh ${TAG:+"$TAG"}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: files_prune
+          path: build/files_prune.tar.gz*
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [lint, test, package]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: files_prune
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          sha256sum -c files_prune.tar.gz.sha256
+          gh release create "$TAG" files_prune.tar.gz files_prune.tar.gz.sha256 --repo "$GITHUB_REPOSITORY" --title "Prune $TAG" --generate-notes --verify-tag

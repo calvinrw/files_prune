@@ -35,6 +35,38 @@ Use separate rules for messages and calls. A single rule for both would count th
 - Deleted files go to the trash bin of their owner, where they still use space until the trash bin expires. Without the Deleted files app they are deleted permanently.
 - Shared folders, team folders and external storages are not supported, so a rule can only delete files of the user who created it.
 
+## Install or update
+
+Every [release](https://github.com/calvinrw/files_prune/releases) has a `files_prune.tar.gz` to extract into a writable apps folder of Nextcloud 35.
+
+### Nextcloud All-in-One
+
+Make a backup in the AIO interface first. Then run this on the Docker host, both to install Prune and to update it to the latest release:
+
+```sh
+sudo docker exec --user www-data nextcloud-aio-nextcloud sh -c '
+  set -e
+  cd /var/www/html/custom_apps
+  curl -fsSL -o /tmp/files_prune.tar.gz https://github.com/calvinrw/files_prune/releases/latest/download/files_prune.tar.gz
+  tar -tzf /tmp/files_prune.tar.gz >/dev/null
+  rm -rf files_prune
+  tar -xzf /tmp/files_prune.tar.gz
+  rm /tmp/files_prune.tar.gz
+  php ../occ upgrade || [ $? -eq 3 ]
+  php ../occ app:enable files_prune'
+```
+
+`occ upgrade` applies database changes of a new version. "No upgrade required" is fine.
+
+AIO keeps the app and its rules when it updates its containers, but does not update Prune itself. After an update to a Nextcloud version Prune does not support yet, AIO leaves Prune disabled and sends a notification. Nothing is pruned until a compatible release is installed.
+
+To remove the app, which keeps its rules in the database:
+
+```sh
+sudo docker exec --user www-data nextcloud-aio-nextcloud php occ app:disable files_prune
+sudo docker exec --user www-data nextcloud-aio-nextcloud rm -r /var/www/html/custom_apps/files_prune
+```
+
 ## Development
 
 The tests need a Nextcloud server checkout with this repository in `apps/files_prune`.
@@ -46,6 +78,10 @@ composer test
 npm ci
 npm run build
 ```
+
+### Releases
+
+GitHub Actions checks every change and builds the archive. To release, set the same version in `appinfo/info.xml`, `package.json` and `package-lock.json`, commit, and push a matching tag such as `v1.2.3`. The release is only published when all checks pass. `scripts/package.sh` builds the same archive locally on Linux.
 
 ## Credits and license
 
