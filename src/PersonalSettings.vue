@@ -83,8 +83,10 @@
 			</div>
 		</form>
 
-		<div v-if="preview" class="prune-preview" aria-live="polite">
-			<h3>{{ t('files_prune', 'Preview for {folder}', { folder: preview.folder }, undefined, { escape: false, sanitize: false }) }}</h3>
+		<div v-if="preview" class="prune-preview">
+			<h3 ref="previewHeading" tabindex="-1">
+				{{ t('files_prune', 'Preview for {folder}', { folder: preview.folder }, undefined, { escape: false, sanitize: false }) }}
+			</h3>
 			<p v-if="!preview.keep.length && !preview.delete.length">
 				{{ t('files_prune', 'No file in this folder matches the pattern.') }}
 			</p>
@@ -122,6 +124,7 @@ const preview = ref(null)
 
 const formHeading = useTemplateRef('formHeading')
 const patternField = useTemplateRef('patternField')
+const previewHeading = useTemplateRef('previewHeading')
 
 // ID of the rule in the form, null for a new one
 const editedId = ref(null)
@@ -235,6 +238,11 @@ async function onPickFolder() {
 function showPreview(rule) {
 	return run(async () => {
 		preview.value = { folder: rule.folder, ...await previewRule(rule) }
+
+		// The preview is below the form, so it would often open out of sight
+		await nextTick()
+		previewHeading.value?.focus({ preventScroll: true })
+		previewHeading.value?.scrollIntoView({ block: 'start' })
 	}, t('files_prune', 'Could not load the preview'))
 }
 
