@@ -12,7 +12,7 @@ SPDX-FileCopyrightText = "none"
 SPDX-License-Identifier = "CC0-1.0"
 
 [[annotations]]
-path = ["img/app.svg", "img/app-dark.svg"]
+path = ["img/app.svg", "img/app-dark.svg", "screenshots/**"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Calvin Walden"
 SPDX-License-Identifier = "AGPL-3.0-or-later"

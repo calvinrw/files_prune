@@ -6,6 +6,8 @@
 
 A Nextcloud app that keeps the newest backups in a folder and deletes the older ones automatically.
 
+![Prune in the personal settings, with rules for SMS Backup & Restore and AntennaPod, and a preview of the files the AntennaPod rule would delete and keep](screenshots/settings.jpg)
+
 Every user can create rules for their own folders under **Personal settings → Prune**. A rule has:
 
 | Setting | Meaning |
@@ -37,11 +39,13 @@ Use separate rules for messages and calls. A single rule for both would count th
 
 ## Install or update
 
-Every [release](https://github.com/calvinrw/files_prune/releases) has a `files_prune.tar.gz` to extract into a writable apps folder of Nextcloud 35.
+Prune needs Nextcloud 35. Make a backup first, then follow the steps for your setup. The same steps install Prune and update it to the latest [release](https://github.com/calvinrw/files_prune/releases).
 
-### Nextcloud All-in-One
+Prune is not in the App Store, so Nextcloud does not update it automatically. "No upgrade required" in the output is fine.
 
-Make a backup in the AIO interface first. Then run this on the Docker host, both to install Prune and to update it to the latest release:
+### Nextcloud All-in-One and other Docker setups
+
+Run this on the Docker host. It works as is for All-in-One. For the [official Docker image](https://github.com/nextcloud/docker), replace `nextcloud-aio-nextcloud` with the name of your Nextcloud container.
 
 ```sh
 sudo docker exec --user www-data nextcloud-aio-nextcloud sh -c '
@@ -56,15 +60,51 @@ sudo docker exec --user www-data nextcloud-aio-nextcloud sh -c '
   php ../occ app:enable files_prune'
 ```
 
-`occ upgrade` applies database changes of a new version. "No upgrade required" is fine.
+`/var/www/html` has to be on a volume, or at least `custom_apps` in it. Otherwise the app is lost when the container is recreated. All-in-One takes care of that.
 
-AIO keeps the app and its rules when it updates its containers, but does not update Prune itself. After an update to a Nextcloud version Prune does not support yet, AIO leaves Prune disabled and sends a notification. Nothing is pruned until a compatible release is installed.
+### Without Docker
 
-To remove the app, which keeps its rules in the database:
+Run this on the server. Adjust the first two lines if needed: `NC` is the folder that contains `occ`, and `WEB_USER` is the user the web server runs as, for example `apache` on Fedora or `http` on Arch Linux.
+
+```sh
+NC=/var/www/nextcloud
+WEB_USER=www-data
+
+sudo -u "$WEB_USER" sh -c '
+  set -e
+  cd "$1/apps"
+  archive=$(mktemp)
+  curl -fsSL -o "$archive" https://github.com/calvinrw/files_prune/releases/latest/download/files_prune.tar.gz
+  tar -tzf "$archive" >/dev/null
+  rm -rf files_prune
+  tar -xzf "$archive"
+  rm "$archive"
+  php ../occ upgrade || [ $? -eq 3 ]
+  php ../occ app:enable files_prune' sh "$NC"
+```
+
+If `apps_paths` in your `config.php` sets another folder for installed apps, use that instead of `apps`.
+
+Without a shell on the server, such as on shared hosting, download and extract `files_prune.tar.gz` on your computer and upload the `files_prune` folder into `apps`. To update, delete the old folder on the server first. Then enable Prune as an administrator under **Apps**, or confirm the update when Nextcloud asks for it.
+
+### After a Nextcloud update
+
+Prune and its rules are kept. If Prune does not support the new Nextcloud version yet, it is disabled and nothing is pruned until you install a compatible release.
+
+### Remove
+
+This keeps the rules in the database. For Docker:
 
 ```sh
 sudo docker exec --user www-data nextcloud-aio-nextcloud php occ app:disable files_prune
 sudo docker exec --user www-data nextcloud-aio-nextcloud rm -r /var/www/html/custom_apps/files_prune
+```
+
+Without Docker, with `NC` and `WEB_USER` set as above:
+
+```sh
+sudo -u "$WEB_USER" php "$NC/occ" app:disable files_prune
+sudo -u "$WEB_USER" rm -r "$NC/apps/files_prune"
 ```
 
 ## Development
